@@ -31,6 +31,8 @@ import kotlin.math.hypot
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var gesture: TextView
+    private lateinit var lookStatus: TextView
+    private lateinit var lookController: AccelerometerLookController
     private lateinit var leftPreview: ImageView
     private lateinit var rightPreview: ImageView
     private lateinit var cameraExecutor: ExecutorService
@@ -48,8 +50,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildInterface()
+        lookController = AccelerometerLookController(this) { pitch, roll ->
+            runOnUiThread {
+                lookStatus.text = "Inclinação • vertical: " + pitch.toInt() + "° • lateral: " + roll.toInt() + "°"
+                // Small preview movement only; this is not 360-degree head tracking.
+                leftPreview.translationX = (-roll * 2.2f).coerceIn(-90f, 90f)
+                leftPreview.translationY = (pitch * 2.2f).coerceIn(-90f, 90f)
+                rightPreview.translationX = (-roll * 2.2f).coerceIn(-90f, 90f)
+                rightPreview.translationY = (pitch * 2.2f).coerceIn(-90f, 90f)
+            }
+        }
+        if (!lookController.isAvailable) {
+            lookStatus.text = "Acelerômetro não encontrado neste aparelho."
+        }
         if (hasCameraPermission()) startCamera()
         else permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::lookController.isInitialized) lookController.start()
+    }
+
+    override fun onPause() {
+        if (::lookController.isInitialized) lookController.stop()
+        super.onPause()
     }
 
     private fun buildInterface() {
@@ -96,6 +121,26 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(status)
         root.addView(gesture)
+        lookStatus = TextView(this).apply {
+            text = "Acelerômetro: aguardando sensor"
+            textSize = 14f
+            setTextColor(0xFF73E0FF.toInt())
+            setPadding(0, 4, 0, 10)
+        }
+        root.addView(lookStatus)
+
+        val calibrateButton = Button(this).apply {
+            text = "Centralizar visão"
+            setOnClickListener {
+                if (lookController.isAvailable) {
+                    lookController.calibrate()
+                    status.text = "Centro calibrado. Incline o celular para mover a prévia."
+                } else {
+                    status.text = "Acelerômetro não disponível."
+                }
+            }
+        }
+        root.addView(calibrateButton)
 
         val modeButton = Button(this).apply {
             text = "Alternar celular / VR Box"
@@ -226,6 +271,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try { landmarker?.close() } catch (_: Exception) {}
+        if (::lookController.isInitialized) lookController.stop()
         cameraExecutor.shutdown()
         super.onDestroy()
     }
