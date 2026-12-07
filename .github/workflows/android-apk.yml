@@ -3,7 +3,7 @@ name: Build HandVR Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "feature/native-android" ]
+    branches: [ "feature/native-android", "feature/accelerometer-look-control" ]
 
 jobs:
   build:
